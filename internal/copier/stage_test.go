@@ -27,7 +27,7 @@ func TestStage_WritesHashesAndPreservesMetadata(t *testing.T) {
 	}
 	info := statInfo(t, src)
 
-	path, hash, err := stage(strings.NewReader("hello world"), dir, info)
+	path, hash, err := stage(strings.NewReader("hello world"), dir, info, true)
 	if err != nil {
 		t.Fatalf("stage: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestStage_MkdirAllFailsWhenAncestorIsAFile(t *testing.T) {
 	blocker := filepath.Join(t.TempDir(), "blocker")
 	writeFile(t, blocker, "I am a file, not a directory")
 
-	_, _, err := stage(strings.NewReader("content"), filepath.Join(blocker, "sub"), sizedInfo(t, "content"))
+	_, _, err := stage(strings.NewReader("content"), filepath.Join(blocker, "sub"), sizedInfo(t, "content"), true)
 	if err == nil {
 		t.Fatal("expected an error, got nil")
 	}
@@ -71,7 +71,7 @@ func TestStage_CreateFailsWhenDirNotWritable(t *testing.T) {
 	}
 	defer os.Chmod(dir, 0o755)
 
-	if _, _, err := stage(strings.NewReader("content"), dir, sizedInfo(t, "content")); err == nil {
+	if _, _, err := stage(strings.NewReader("content"), dir, sizedInfo(t, "content"), true); err == nil {
 		t.Fatal("expected an error, got nil")
 	}
 }
@@ -79,7 +79,7 @@ func TestStage_CreateFailsWhenDirNotWritable(t *testing.T) {
 func TestStage_ReadErrorLeavesNothingBehind(t *testing.T) {
 	dir := t.TempDir()
 
-	if _, _, err := stage(erroringReader{}, dir, sizedInfo(t, "content")); err == nil {
+	if _, _, err := stage(erroringReader{}, dir, sizedInfo(t, "content"), true); err == nil {
 		t.Fatal("expected an error, got nil")
 	}
 	assertEmptyDir(t, dir)
@@ -90,7 +90,7 @@ func TestStage_SizeMismatchFailsAndLeavesNothingBehind(t *testing.T) {
 
 	// The scan saw 7 bytes but the file now yields 3: it changed (or was
 	// truncated) while being read.
-	_, _, err := stage(strings.NewReader("abc"), dir, sizedInfo(t, "content"))
+	_, _, err := stage(strings.NewReader("abc"), dir, sizedInfo(t, "content"), true)
 	if err == nil || !strings.Contains(err.Error(), "changed while copying") {
 		t.Fatalf("error = %v, want a 'changed while copying' error", err)
 	}
@@ -194,10 +194,22 @@ func TestStage_FlushAndCloseErrorsPropagate(t *testing.T) {
 			}
 			defer func() { createStaging = original }()
 
-			_, _, err := stage(strings.NewReader("content"), t.TempDir(), sizedInfo(t, "content"))
+			_, _, err := stage(strings.NewReader("content"), t.TempDir(), sizedInfo(t, "content"), true)
 			if err == nil || !strings.Contains(err.Error(), "simulated") {
 				t.Fatalf("error = %v, want the simulated %s failure", err, step)
 			}
 		})
+	}
+}
+
+func TestStage_OnlyFlushesWhenAsked(t *testing.T) {
+	original := createStaging
+	createStaging = func(dir string) (stagingFile, error) {
+		return brokenStagingFile{name: filepath.Join(dir, "x.part"), failOn: "Sync"}, nil
+	}
+	defer func() { createStaging = original }()
+
+	if _, _, err := stage(strings.NewReader("content"), t.TempDir(), sizedInfo(t, "content"), false); err != nil {
+		t.Errorf("stage without flush touched Sync: %v", err)
 	}
 }

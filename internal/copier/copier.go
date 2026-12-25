@@ -32,6 +32,9 @@ type Options struct {
 	Workers int
 	// DryRun classifies and hashes every file but never writes to OutDir.
 	DryRun bool
+	// Sync fsyncs every copy before publishing it, so finished files
+	// survive a power loss. Much slower on some filesystems.
+	Sync bool
 	// Verify re-reads every newly written file and checks it against the
 	// hash of the source, catching write errors the filesystem didn't
 	// report. It roughly doubles the I/O of a run.
@@ -165,7 +168,7 @@ func process(e scanner.Entry, opts Options) model.Record {
 		return rec
 	}
 
-	staged, copiedHash, err := stage(br, dir, e.Info)
+	staged, copiedHash, err := stage(br, dir, e.Info, opts.Sync)
 	if err != nil {
 		return fail(rec, "copy: %v", err)
 	}

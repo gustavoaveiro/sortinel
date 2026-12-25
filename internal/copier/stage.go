@@ -37,11 +37,13 @@ var createStaging = func(dir string) (stagingFile, error) {
 
 // stage streams r into a new staging file in dir, hashing it in the same
 // pass, and returns its path and SHA-256. It fails unless exactly size
-// bytes were copied (the source changed while being read), and syncs the
-// data to disk before returning. Permissions and modification time are
+// bytes were copied (the source changed while being read). With flush set
+// it also fsyncs the data before returning, which survives power loss but
+// can make a run orders of magnitude slower on some filesystems (about 50ms
+// per file on NTFS via FUSE). Permissions and modification time are
 // carried over on a best-effort basis: they're metadata, not content, and
 // some filesystems can't store them.
-func stage(r io.Reader, dir string, info fs.FileInfo) (path, hash string, err error) {
+func stage(r io.Reader, dir string, info fs.FileInfo, flush bool) (path, hash string, err error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", "", fmt.Errorf("create category dir: %w", err)
 	}
@@ -65,8 +67,10 @@ func stage(r io.Reader, dir string, info fs.FileInfo) (path, hash string, err er
 	if written != info.Size() {
 		return "", "", fmt.Errorf("source changed while copying: expected %d bytes, copied %d", info.Size(), written)
 	}
-	if err := out.Sync(); err != nil {
-		return "", "", fmt.Errorf("flush destination: %w", err)
+	if flush {
+		if err := out.Sync(); err != nil {
+			return "", "", fmt.Errorf("flush destination: %w", err)
+		}
 	}
 	if err := out.Close(); err != nil {
 		return "", "", fmt.Errorf("close destination: %w", err)

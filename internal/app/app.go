@@ -44,6 +44,8 @@ type Config struct {
 	DryRun bool
 	// Verify re-reads every copied file and checks it against its source.
 	Verify bool
+	// Sync fsyncs every copy before publishing it (slow on some disks).
+	Sync bool
 	// ReportPath is where the .xlsx report is written. If empty, a
 	// timestamped file is created inside OutDir.
 	ReportPath string
@@ -138,6 +140,7 @@ func Run(cfg Config) (Summary, error) {
 		Workers:  workers,
 		DryRun:   cfg.DryRun,
 		Verify:   cfg.Verify,
+		Sync:     cfg.Sync,
 		Progress: cfg.Progress,
 	}, func(r model.Record) {
 		summary.Total++

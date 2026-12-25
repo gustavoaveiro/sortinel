@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `-sync` flag (and a GUI checkbox) to fsync every copy before it is
+  published, so finished files survive a power loss.
+
+### Changed
+
+- Copies are no longer fsynced one by one by default. On NTFS via FUSE that
+  cost about 50 ms per file (a 5,574-file folder took 293 s instead of 6 s),
+  which made large trees impractical. Use `-sync` to get the old behaviour,
+  or `-verify` to re-read and compare every copy after the run.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added

@@ -40,9 +40,10 @@ backup_out/
 - **Never overwrites, never loses a file.** Name collisions are
   auto-renamed (`photo.jpg` → `photo_1.jpg`), and the report records *why*.
 - **Crash-safe copies.** Each file is written under a temporary name,
-  flushed and size-checked, and only then renamed into place, so an
-  interrupted run never leaves a half-written file under a real name.
-  `-verify` additionally re-reads every copy and compares its SHA-256.
+  size-checked, and only then renamed into place, so an interrupted run
+  never leaves a half-written file under a real name. `-verify` re-reads
+  every copy and compares its SHA-256; `-sync` also fsyncs each file so it
+  survives power loss (slow on some drives, e.g. NTFS via FUSE).
 - **Resumable.** If a run is interrupted, re-running it recognizes files
   that were already copied (by SHA-256 content hash, not just name) and
   skips them instead of duplicating work.
@@ -113,6 +114,8 @@ Usage of sortinel:
         path for the .xlsx report (default: <out>/backup_report_<timestamp>.xlsx)
   -version
         print the version and exit
+  -sync
+        fsync every copy before publishing it, so it survives power loss (can be much slower, e.g. on NTFS/FUSE disks)
   -verify
         re-read every copied file and check it against its source (slower)
   -workers int

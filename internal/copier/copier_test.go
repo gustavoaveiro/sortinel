@@ -911,3 +911,14 @@ func TestRun_PublishFailureProducesFailedRecord(t *testing.T) {
 		t.Errorf("status = %q, want Failed (reason: %s)", records[0].Status, records[0].Reason)
 	}
 }
+
+func TestRun_SyncOptionStillCopiesCorrectly(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	writeFile(t, src, "hello")
+
+	records := runOne(t, src, Options{OutDir: t.TempDir(), Workers: 1, Sync: true})
+
+	if records[0].Status != model.StatusSuccess || readDest(t, records[0].DestPath) != "hello" {
+		t.Errorf("got %q (%s), want a successful copy", records[0].Status, records[0].Reason)
+	}
+}
