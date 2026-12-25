@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
 ### Added
 
 - `-verify` flag (and a GUI checkbox): re-reads every copied file and checks
@@ -95,6 +97,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   linux/darwin (amd64+arm64) and windows/amd64 via GoReleaser and publishes
   them as a GitHub Release with checksums and auto-generated notes.
 
-[Unreleased]: https://github.com/gustavoaveiro/sortinel/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/gustavoaveiro/sortinel/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/gustavoaveiro/sortinel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/gustavoaveiro/sortinel/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/gustavoaveiro/sortinel/releases/tag/v0.1.0
