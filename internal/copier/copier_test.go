@@ -2,6 +2,7 @@ package copier
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -278,8 +279,8 @@ func TestRun_FastPathCopyAndHashErrorProducesFailedRecord(t *testing.T) {
 
 	// Lookups inside out still succeed (execute bit set), but creating the
 	// category subdirectory is denied (no write bit) - the natural
-	// destination doesn't exist (fast path), so copyAndHash's own MkdirAll
-	// is what fails.
+	// destination doesn't exist (fast path), so stage's own MkdirAll is
+	// what fails.
 	if err := os.Chmod(out, 0o555); err != nil {
 		t.Fatalf("Chmod: %v", err)
 	}
@@ -333,7 +334,7 @@ func TestRun_NaturalDestinationStatErrorProducesFailedRecord(t *testing.T) {
 	}
 }
 
-func TestRun_SlowPathResolvePlacementErrorProducesFailedRecord(t *testing.T) {
+func TestRun_ExistingFileUnreadableErrorProducesFailedRecord(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("permission bits behave differently on windows")
 	}
@@ -347,7 +348,7 @@ func TestRun_SlowPathResolvePlacementErrorProducesFailedRecord(t *testing.T) {
 	src := filepath.Join(in, "notes.txt")
 	writeFile(t, src, content)
 
-	// An existing file of the same name and size, so resolvePlacement's
+	// An existing file of the same name and size, so findExisting's
 	// size check passes and it tries to hash the existing file to compare
 	// - which fails because that file isn't readable.
 	existing := filepath.Join(out, string(model.CategoryText), "notes.txt")
@@ -370,7 +371,7 @@ func TestRun_SlowPathResolvePlacementErrorProducesFailedRecord(t *testing.T) {
 	}
 }
 
-func TestRun_SlowPathCopyFileErrorProducesFailedRecord(t *testing.T) {
+func TestRun_StageErrorOnRenamedFileProducesFailedRecord(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("permission bits behave differently on windows")
 	}
@@ -385,7 +386,7 @@ func TestRun_SlowPathCopyFileErrorProducesFailedRecord(t *testing.T) {
 
 	categoryDir := filepath.Join(out, string(model.CategoryText))
 	// A same-named file with different content, forcing a rename to
-	// notes_1.txt - which copyFile then can't create once the directory
+	// notes_1.txt - which stage then can't create once the directory
 	// is made read-only.
 	writeFile(t, filepath.Join(categoryDir, "notes.txt"), "old content")
 	if err := os.Chmod(categoryDir, 0o555); err != nil {
@@ -428,126 +429,6 @@ func TestRun_DryRunSourceBecameADirectory(t *testing.T) {
 	}
 	if records[0].Status != model.StatusFailed {
 		t.Errorf("status = %q, want Failed (reason: %s)", records[0].Status, records[0].Reason)
-	}
-}
-
-func TestCopyFile_MissingSource(t *testing.T) {
-	err := copyFile(filepath.Join(t.TempDir(), "nope.txt"), filepath.Join(t.TempDir(), "dst.txt"))
-	if err == nil {
-		t.Fatal("expected an error, got nil")
-	}
-}
-
-func TestCopyFile_MkdirAllFailsWhenAncestorIsAFile(t *testing.T) {
-	out := t.TempDir()
-	src := filepath.Join(out, "src.txt")
-	writeFile(t, src, "content")
-
-	// "blocker" exists as a regular file, so MkdirAll("blocker/sub") must fail.
-	blocker := filepath.Join(out, "blocker")
-	writeFile(t, blocker, "I am a file, not a directory")
-
-	err := copyFile(src, filepath.Join(blocker, "sub", "dst.txt"))
-	if err == nil {
-		t.Fatal("expected an error, got nil")
-	}
-}
-
-func TestCopyFile_CreateDestFailsWhenDirNotWritable(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("permission bits behave differently on windows")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("running as root ignores directory permissions")
-	}
-
-	out := t.TempDir()
-	src := filepath.Join(out, "src.txt")
-	writeFile(t, src, "content")
-
-	dir := filepath.Join(out, "readonly")
-	if err := os.MkdirAll(dir, 0o555); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	defer os.Chmod(dir, 0o755)
-
-	err := copyFile(src, filepath.Join(dir, "dst.txt"))
-	if err == nil {
-		t.Fatal("expected an error, got nil")
-	}
-}
-
-func TestCopyFile_ReadingFromADirectoryFails(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("opening a directory as a file behaves differently on windows")
-	}
-
-	out := t.TempDir()
-	srcDir := filepath.Join(out, "imasrcdir")
-	if err := os.MkdirAll(srcDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-
-	err := copyFile(srcDir, filepath.Join(out, "dst.txt"))
-	if err == nil {
-		t.Fatal("expected an error, got nil")
-	}
-}
-
-func TestCopyAndHash_Success(t *testing.T) {
-	out := t.TempDir()
-	dst := filepath.Join(out, "sub", "notes.txt")
-
-	hash, err := copyAndHash(strings.NewReader("hello world"), dst)
-	if err != nil {
-		t.Fatalf("copyAndHash: %v", err)
-	}
-	if got := readDest(t, dst); got != "hello world" {
-		t.Errorf("copied content = %q, want %q", got, "hello world")
-	}
-	wantHash, _ := hashFile(dst)
-	if hash != wantHash {
-		t.Errorf("hash = %q, want %q", hash, wantHash)
-	}
-}
-
-func TestCopyAndHash_MkdirAllFailsWhenAncestorIsAFile(t *testing.T) {
-	out := t.TempDir()
-	blocker := filepath.Join(out, "blocker")
-	writeFile(t, blocker, "I am a file, not a directory")
-
-	_, err := copyAndHash(strings.NewReader("content"), filepath.Join(blocker, "sub", "dst.txt"))
-	if err == nil {
-		t.Fatal("expected an error, got nil")
-	}
-}
-
-func TestCopyAndHash_CreateDestFailsWhenDirNotWritable(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("permission bits behave differently on windows")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("running as root ignores directory permissions")
-	}
-
-	out := t.TempDir()
-	dir := filepath.Join(out, "readonly")
-	if err := os.MkdirAll(dir, 0o555); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	defer os.Chmod(dir, 0o755)
-
-	_, err := copyAndHash(strings.NewReader("content"), filepath.Join(dir, "dst.txt"))
-	if err == nil {
-		t.Fatal("expected an error, got nil")
-	}
-}
-
-func TestCopyAndHash_ReadErrorPropagates(t *testing.T) {
-	out := t.TempDir()
-	_, err := copyAndHash(erroringReader{}, filepath.Join(out, "dst.txt"))
-	if err == nil {
-		t.Fatal("expected an error, got nil")
 	}
 }
 
@@ -730,5 +611,303 @@ func TestRun_DefaultsToOneWorkerWhenUnset(t *testing.T) {
 	records := Run(entries, Options{OutDir: out, Workers: 0})
 	if len(records) != 1 {
 		t.Fatalf("got %d records, want 1", len(records))
+	}
+}
+
+func runOne(t *testing.T, src string, opts Options) []model.Record {
+	t.Helper()
+	entries := make(chan scanner.Entry, 1)
+	entries <- fileEntry(t, src)
+	close(entries)
+	return Run(entries, opts)
+}
+
+func TestRun_VerifyAcceptsGoodCopy(t *testing.T) {
+	in := t.TempDir()
+	src := filepath.Join(in, "notes.txt")
+	writeFile(t, src, "hello")
+
+	records := runOne(t, src, Options{OutDir: t.TempDir(), Workers: 1, Verify: true})
+
+	if records[0].Status != model.StatusSuccess {
+		t.Errorf("status = %q, want Success (reason: %s)", records[0].Status, records[0].Reason)
+	}
+}
+
+func TestRun_VerifyFailureRemovesBadCopyAndReportsIt(t *testing.T) {
+	original := verify
+	verify = func(string, string) error { return errors.New("simulated corruption") }
+	defer func() { verify = original }()
+
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	writeFile(t, src, "hello")
+	out := t.TempDir()
+
+	records := runOne(t, src, Options{OutDir: out, Workers: 1, Verify: true})
+
+	if records[0].Status != model.StatusFailed || !strings.Contains(records[0].Reason, "simulated corruption") {
+		t.Errorf("got %q / %q, want Failed with the verify error", records[0].Status, records[0].Reason)
+	}
+	if _, err := os.Stat(records[0].DestPath); !os.IsNotExist(err) {
+		t.Errorf("corrupt copy was left at %s (err: %v)", records[0].DestPath, err)
+	}
+}
+
+func TestRun_WithoutVerifyDoesNotReReadTheCopy(t *testing.T) {
+	original := verify
+	verify = func(string, string) error { return errors.New("must not be called") }
+	defer func() { verify = original }()
+
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	writeFile(t, src, "hello")
+
+	records := runOne(t, src, Options{OutDir: t.TempDir(), Workers: 1})
+
+	if records[0].Status != model.StatusSuccess {
+		t.Errorf("status = %q, want Success (reason: %s)", records[0].Status, records[0].Reason)
+	}
+}
+
+func TestVerifyCopy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f.txt")
+	writeFile(t, path, "content")
+	good, _ := hashFile(path)
+
+	if err := verifyCopy(path, good); err != nil {
+		t.Errorf("matching hash: %v", err)
+	}
+	if err := verifyCopy(path, "deadbeef"); err == nil {
+		t.Error("mismatching hash: expected an error, got nil")
+	}
+	if err := verifyCopy(filepath.Join(t.TempDir(), "missing"), good); err == nil {
+		t.Error("missing file: expected an error, got nil")
+	}
+}
+
+func TestRun_SourceChangedWhileCopyingFailsAndLeavesNoPartialFile(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	writeFile(t, src, "short")
+	out := t.TempDir()
+
+	// The scan recorded a bigger file than what is read back now.
+	entries := make(chan scanner.Entry, 1)
+	entries <- scanner.Entry{Path: src, Info: fakeFileInfo{name: "notes.txt", size: 500}, Kind: scanner.KindFile}
+	close(entries)
+
+	records := Run(entries, Options{OutDir: out, Workers: 1})
+
+	if records[0].Status != model.StatusFailed {
+		t.Fatalf("status = %q, want Failed", records[0].Status)
+	}
+	assertEmptyDir(t, filepath.Join(out, string(model.CategoryText)))
+}
+
+func TestRun_PublishedFilesNeverLeaveStagingFilesBehind(t *testing.T) {
+	in := t.TempDir()
+	out := t.TempDir()
+	src := filepath.Join(in, "notes.txt")
+	writeFile(t, src, "hello")
+
+	runOne(t, src, Options{OutDir: out, Workers: 1})
+
+	entries, err := os.ReadDir(filepath.Join(out, string(model.CategoryText)))
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "notes.txt" {
+		t.Errorf("category dir has %d entries, want only notes.txt: %v", len(entries), entries)
+	}
+}
+
+func TestRun_CopyPreservesModTime(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	writeFile(t, src, "hello")
+	modTime := time.Date(2019, 3, 4, 5, 6, 7, 0, time.UTC)
+	if err := os.Chtimes(src, modTime, modTime); err != nil {
+		t.Fatalf("Chtimes: %v", err)
+	}
+
+	records := runOne(t, src, Options{OutDir: t.TempDir(), Workers: 1})
+
+	if got := statInfo(t, records[0].DestPath).ModTime(); !got.Equal(modTime) {
+		t.Errorf("mtime = %v, want %v", got, modTime)
+	}
+}
+
+// Many workers copying same-named files with different content must each
+// get their own destination: none may overwrite another.
+func TestRun_ConcurrentSameNameFilesNeverOverwriteEachOther(t *testing.T) {
+	const files = 40
+	in := t.TempDir()
+	out := t.TempDir()
+
+	entries := make(chan scanner.Entry, files)
+	for i := 0; i < files; i++ {
+		src := filepath.Join(in, fmt.Sprintf("dir%d", i), "notes.txt")
+		writeFile(t, src, fmt.Sprintf("distinct content #%d", i))
+		entries <- fileEntry(t, src)
+	}
+	close(entries)
+
+	records := Run(entries, Options{OutDir: out, Workers: 16})
+
+	if len(records) != files {
+		t.Fatalf("got %d records, want %d", len(records), files)
+	}
+	seen := map[string]bool{}
+	for _, r := range records {
+		if r.Status != model.StatusSuccess && r.Status != model.StatusRenamed {
+			t.Errorf("%s: status %q (reason: %s)", r.SourcePath, r.Status, r.Reason)
+		}
+		if seen[r.DestPath] {
+			t.Errorf("two files were written to %s", r.DestPath)
+		}
+		seen[r.DestPath] = true
+		if got, want := readDest(t, r.DestPath), readDest(t, r.SourcePath); got != want {
+			t.Errorf("%s holds %q, want %q", r.DestPath, got, want)
+		}
+	}
+}
+
+// Identical files racing for the same name must end up as one copy plus
+// "already backed up" records, not as duplicates.
+func TestRun_ConcurrentIdenticalFilesAreDeduplicated(t *testing.T) {
+	const files = 20
+	in := t.TempDir()
+	out := t.TempDir()
+
+	entries := make(chan scanner.Entry, files)
+	for i := 0; i < files; i++ {
+		src := filepath.Join(in, fmt.Sprintf("dir%d", i), "notes.txt")
+		writeFile(t, src, "identical content")
+		entries <- fileEntry(t, src)
+	}
+	close(entries)
+
+	records := Run(entries, Options{OutDir: out, Workers: 16})
+
+	var copied int
+	for _, r := range records {
+		if r.Status == model.StatusSuccess {
+			copied++
+		}
+		if r.DestPath != filepath.Join(out, string(model.CategoryText), "notes.txt") {
+			t.Errorf("%s ended up at %s, want the single shared copy", r.SourcePath, r.DestPath)
+		}
+	}
+	if copied != 1 {
+		t.Errorf("%d files were reported as freshly copied, want exactly 1", copied)
+	}
+}
+
+func TestRun_SecondRunSkipsEverythingAlreadyBackedUp(t *testing.T) {
+	in := t.TempDir()
+	out := t.TempDir()
+	a := filepath.Join(in, "a", "notes.txt")
+	b := filepath.Join(in, "b", "notes.txt")
+	writeFile(t, a, "content A")
+	writeFile(t, b, "content B")
+
+	for run, want := range []model.Status{model.StatusSuccess, model.StatusAlreadyBackedUp} {
+		entries := make(chan scanner.Entry, 2)
+		entries <- fileEntry(t, a)
+		entries <- fileEntry(t, b)
+		close(entries)
+
+		for _, r := range Run(entries, Options{OutDir: out, Workers: 1}) {
+			if run == 1 && r.Status != want {
+				t.Errorf("run %d: %s has status %q, want %q", run+1, r.SourcePath, r.Status, want)
+			}
+		}
+	}
+}
+
+func TestRun_SourceHashIsComputedOnceForSeveralCollisions(t *testing.T) {
+	out := t.TempDir()
+	dir := filepath.Join(out, string(model.CategoryText))
+	// Two same-sized existing files, so findExisting asks for the source
+	// hash twice.
+	writeFile(t, filepath.Join(dir, "notes.txt"), "AAAAA")
+	writeFile(t, filepath.Join(dir, "notes_1.txt"), "BBBBB")
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	writeFile(t, src, "CCCCC")
+
+	opens := 0
+	original := openSource
+	openSource = func(path string) (io.ReadCloser, error) {
+		opens++
+		return original(path)
+	}
+	defer func() { openSource = original }()
+
+	records := runOne(t, src, Options{OutDir: out, Workers: 1})
+
+	if records[0].Status != model.StatusRenamed {
+		t.Fatalf("status = %q, want Renamed (reason: %s)", records[0].Status, records[0].Reason)
+	}
+	// One open to classify and copy, one to hash for the comparisons.
+	if opens != 2 {
+		t.Errorf("source opened %d times, want 2", opens)
+	}
+}
+
+func TestRun_SourceReopenFailureWhileHashingFails(t *testing.T) {
+	out := t.TempDir()
+	writeFile(t, filepath.Join(out, string(model.CategoryText), "notes.txt"), "AAAAA")
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	writeFile(t, src, "CCCCC")
+
+	opens := 0
+	original := openSource
+	openSource = func(path string) (io.ReadCloser, error) {
+		opens++
+		if opens > 1 {
+			return nil, errors.New("simulated reopen failure")
+		}
+		return original(path)
+	}
+	defer func() { openSource = original }()
+
+	records := runOne(t, src, Options{OutDir: out, Workers: 1})
+
+	if records[0].Status != model.StatusFailed {
+		t.Errorf("status = %q, want Failed (reason: %s)", records[0].Status, records[0].Reason)
+	}
+}
+
+func TestStream_EmitsEveryRecordWithoutBuffering(t *testing.T) {
+	in := t.TempDir()
+	out := t.TempDir()
+	entries := make(chan scanner.Entry, 3)
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		src := filepath.Join(in, name)
+		writeFile(t, src, "x"+name)
+		entries <- fileEntry(t, src)
+	}
+	close(entries)
+
+	var got int
+	Stream(entries, Options{OutDir: out, Workers: 2}, func(model.Record) { got++ })
+
+	if got != 3 {
+		t.Errorf("emit called %d times, want 3", got)
+	}
+}
+
+func TestRun_PublishFailureProducesFailedRecord(t *testing.T) {
+	// A staging file that vanishes before it can be published.
+	original := createStaging
+	createStaging = func(dir string) (stagingFile, error) {
+		return brokenStagingFile{name: filepath.Join(dir, "vanished.part")}, nil
+	}
+	defer func() { createStaging = original }()
+
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	writeFile(t, src, "hello")
+
+	records := runOne(t, src, Options{OutDir: t.TempDir(), Workers: 1})
+
+	if records[0].Status != model.StatusFailed {
+		t.Errorf("status = %q, want Failed (reason: %s)", records[0].Status, records[0].Reason)
 	}
 }

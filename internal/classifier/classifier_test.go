@@ -41,7 +41,7 @@ func TestClassify(t *testing.T) {
 		{"wav audio", wavHeader, "sound.wav", model.CategoryAudio},
 		{"plain text", "just some plain text content", "notes.txt", model.CategoryText},
 		{"go source as text", "package main\n\nfunc main() {}\n", "main.go", model.CategoryCode},
-		{"csv", "a,b,c\n1,2,3\n", "data.csv", model.CategoryExcel},
+		{"csv is plain text, not a spreadsheet", "a,b,c\n1,2,3\n", "data.csv", model.CategoryText},
 	}
 
 	for _, tc := range tests {

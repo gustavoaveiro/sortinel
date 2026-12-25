@@ -28,6 +28,7 @@ func main() {
 		workers    = flag.Int("workers", runtime.NumCPU(), "number of concurrent copy workers")
 		reportPath = flag.String("report", "", "path for the .xlsx report (default: <out>/backup_report_<timestamp>.xlsx)")
 		dryRun     = flag.Bool("dry-run", false, "scan and classify files without copying them")
+		verify     = flag.Bool("verify", false, "re-read every copied file and check it against its source (slower)")
 		exclude    = flag.String("exclude", "", "comma-separated glob patterns (matched against file/directory names) to skip, e.g. \"*.tmp,.git\"")
 		noDefaults = flag.Bool("no-default-excludes", false, "disable the built-in excludes (.git, node_modules, __pycache__, *.tmp, etc.)")
 		useGUI     = flag.Bool("gui", false, "launch the graphical interface instead of running from flags")
@@ -59,6 +60,7 @@ func main() {
 		OutDir:            *out,
 		Workers:           *workers,
 		DryRun:            *dryRun,
+		Verify:            *verify,
 		ReportPath:        *reportPath,
 		Progress:          tracker,
 		Excludes:          app.ParseExcludePatterns(*exclude),

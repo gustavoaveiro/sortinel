@@ -61,7 +61,6 @@ var byExactMIME = map[string]model.Category{
 
 	"application/vnd.ms-excel": model.CategoryExcel,
 	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": model.CategoryExcel,
-	"text/csv": model.CategoryExcel,
 
 	"application/vnd.ms-powerpoint":                                             model.CategoryPowerPoint,
 	"application/vnd.openxmlformats-officedocument.presentationml.presentation": model.CategoryPowerPoint,

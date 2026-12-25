@@ -34,6 +34,8 @@ func Run() {
 
 	dryRunCheck := widget.NewCheck("Dry run (classify only, don't copy)", nil)
 
+	verifyCheck := widget.NewCheck("Verify copies after writing (slower)", nil)
+
 	excludeEntry := widget.NewEntry()
 	excludeEntry.SetPlaceHolder("Extra patterns to skip, comma-separated (e.g. *.crypt14,*.ldb)")
 	useDefaultExcludesCheck := widget.NewCheck("Skip common noise (.git, node_modules, __pycache__, *.tmp, ...)", nil)
@@ -71,6 +73,7 @@ func Run() {
 			OutDir:            outEntry.Text,
 			Workers:           workers,
 			DryRun:            dryRunCheck.Checked,
+			Verify:            verifyCheck.Checked,
 			Progress:          tracker,
 			Excludes:          coreapp.ParseExcludePatterns(excludeEntry.Text),
 			NoDefaultExcludes: !useDefaultExcludesCheck.Checked,
@@ -128,6 +131,7 @@ func Run() {
 		widget.NewLabel("Worker count"),
 		workersEntry,
 		dryRunCheck,
+		verifyCheck,
 		useDefaultExcludesCheck,
 		excludeEntry,
 		runBtn,

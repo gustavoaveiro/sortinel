@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -286,5 +287,158 @@ func TestParseExcludePatterns(t *testing.T) {
 				break
 			}
 		}
+	}
+}
+
+// fakeReport lets a test fail the report at a chosen step.
+type fakeReport struct {
+	failAdd, failClose bool
+	added              int
+}
+
+func (f *fakeReport) Add(model.Record) error {
+	f.added++
+	if f.failAdd {
+		return errors.New("simulated add failure")
+	}
+	return nil
+}
+
+func (f *fakeReport) Close() error {
+	if f.failClose {
+		return errors.New("simulated close failure")
+	}
+	return nil
+}
+
+func useFakeReport(t *testing.T, f *fakeReport, createErr error) {
+	t.Helper()
+	original := createReport
+	createReport = func(string) (reportWriter, error) {
+		if createErr != nil {
+			return nil, createErr
+		}
+		return f, nil
+	}
+	t.Cleanup(func() { createReport = original })
+}
+
+func TestRun_ReportCreationFailureStopsBeforeCopying(t *testing.T) {
+	in := t.TempDir()
+	out := t.TempDir()
+	writeFile(t, filepath.Join(in, "notes.txt"), "hello")
+	useFakeReport(t, nil, errors.New("simulated create failure"))
+
+	_, err := Run(Config{InDir: in, OutDir: out})
+
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+	if _, statErr := os.Stat(filepath.Join(out, string(model.CategoryText))); !os.IsNotExist(statErr) {
+		t.Error("files were copied although the report could not be created")
+	}
+}
+
+func TestRun_ReportAddFailureIsReportedAfterTheRunCompletes(t *testing.T) {
+	in := t.TempDir()
+	out := t.TempDir()
+	writeFile(t, filepath.Join(in, "a.txt"), "aaa")
+	writeFile(t, filepath.Join(in, "b.txt"), "bbb")
+	rep := &fakeReport{failAdd: true}
+	useFakeReport(t, rep, nil)
+
+	_, err := Run(Config{InDir: in, OutDir: out})
+
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+	// The copies are never abandoned because the report broke, and the
+	// writer isn't hammered with rows after its first failure.
+	for _, name := range []string{"a.txt", "b.txt"} {
+		if _, statErr := os.Stat(filepath.Join(out, string(model.CategoryText), name)); statErr != nil {
+			t.Errorf("%s was not copied: %v", name, statErr)
+		}
+	}
+	if rep.added != 1 {
+		t.Errorf("Add called %d times after failing, want 1", rep.added)
+	}
+}
+
+func TestRun_ReportCloseFailureIsReturned(t *testing.T) {
+	in := t.TempDir()
+	writeFile(t, filepath.Join(in, "notes.txt"), "hello")
+	useFakeReport(t, &fakeReport{failClose: true}, nil)
+
+	if _, err := Run(Config{InDir: in, OutDir: t.TempDir()}); err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+}
+
+func TestRun_UnwritableReportPathFailsBeforeCopying(t *testing.T) {
+	in := t.TempDir()
+	out := t.TempDir()
+	writeFile(t, filepath.Join(in, "notes.txt"), "hello")
+
+	_, err := Run(Config{InDir: in, OutDir: out, ReportPath: filepath.Join(t.TempDir(), "missing", "r.xlsx")})
+
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+	if _, statErr := os.Stat(filepath.Join(out, string(model.CategoryText))); !os.IsNotExist(statErr) {
+		t.Error("files were copied although the report path is unusable")
+	}
+}
+
+func TestRun_VerifyOptionIsPassedToTheCopier(t *testing.T) {
+	in := t.TempDir()
+	writeFile(t, filepath.Join(in, "notes.txt"), "hello")
+
+	summary, err := Run(Config{InDir: in, OutDir: t.TempDir(), Verify: true})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if summary.Counts[model.StatusSuccess] != 1 {
+		t.Errorf("Success count = %d, want 1", summary.Counts[model.StatusSuccess])
+	}
+}
+
+func TestRun_RemovesStaleStagingFilesFromAnInterruptedRun(t *testing.T) {
+	in := t.TempDir()
+	out := t.TempDir()
+	writeFile(t, filepath.Join(in, "notes.txt"), "hello")
+	stale := filepath.Join(out, string(model.CategoryText), ".sortinel-123.part")
+	writeFile(t, stale, "half written")
+
+	if _, err := Run(Config{InDir: in, OutDir: out}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("stale staging file survived the run (err: %v)", err)
+	}
+}
+
+func TestRun_DryRunLeavesStagingFilesAlone(t *testing.T) {
+	in := t.TempDir()
+	out := t.TempDir()
+	writeFile(t, filepath.Join(in, "notes.txt"), "hello")
+	stale := filepath.Join(out, ".sortinel-123.part")
+	writeFile(t, stale, "half written")
+
+	if _, err := Run(Config{InDir: in, OutDir: out, DryRun: true}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if _, err := os.Stat(stale); err != nil {
+		t.Errorf("dry run removed a file: %v", err)
+	}
+}
+
+func TestRun_DefaultsWorkersToCPUCount(t *testing.T) {
+	in := t.TempDir()
+	writeFile(t, filepath.Join(in, "notes.txt"), "hello")
+
+	// Observable only through not deadlocking on a machine of any size;
+	// the value itself is runtime.NumCPU(), matching the CLI default.
+	if _, err := Run(Config{InDir: in, OutDir: t.TempDir(), Workers: -1}); err != nil {
+		t.Fatalf("Run: %v", err)
 	}
 }

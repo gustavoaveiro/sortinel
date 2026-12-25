@@ -39,6 +39,10 @@ backup_out/
   `Documents/PDF/`.
 - **Never overwrites, never loses a file.** Name collisions are
   auto-renamed (`photo.jpg` → `photo_1.jpg`), and the report records *why*.
+- **Crash-safe copies.** Each file is written under a temporary name,
+  flushed and size-checked, and only then renamed into place, so an
+  interrupted run never leaves a half-written file under a real name.
+  `-verify` additionally re-reads every copy and compares its SHA-256.
 - **Resumable.** If a run is interrupted, re-running it recognizes files
   that were already copied (by SHA-256 content hash, not just name) and
   skips them instead of duplicating work.
@@ -109,6 +113,8 @@ Usage of sortinel:
         path for the .xlsx report (default: <out>/backup_report_<timestamp>.xlsx)
   -version
         print the version and exit
+  -verify
+        re-read every copied file and check it against its source (slower)
   -workers int
         number of concurrent copy workers (default: number of CPUs)
 ```
@@ -182,6 +188,10 @@ source tree:
 | Size (bytes) | File size |
 | SHA-256 | Content checksum |
 | Timestamp | When it was processed |
+
+While a run is in progress, every row is also appended to
+`<report>.xlsx.partial.csv`, which is deleted once the workbook is saved. If
+the run crashes or the workbook can't be saved, that CSV is the report.
 
 Rows with `Status = Failed` are highlighted so problems are easy to spot at
 a glance.

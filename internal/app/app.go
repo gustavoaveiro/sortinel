@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -16,14 +17,33 @@ import (
 	"github.com/gustavoaveiro/sortinel/internal/scanner"
 )
 
+// reportWriter is the part of report.Writer that Run uses. It exists so
+// tests can inject failures that a real workbook never produces with the
+// fixed, valid arguments Run passes it.
+type reportWriter interface {
+	Add(model.Record) error
+	Close() error
+}
+
+var createReport = func(path string) (reportWriter, error) {
+	w, err := report.Create(path)
+	if err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
 // Config describes one backup run.
 type Config struct {
 	InDir  string
 	OutDir string
-	// Workers is the number of concurrent copy workers. Defaults to 4 if < 1.
+	// Workers is the number of concurrent copy workers. Defaults to the
+	// number of CPUs if < 1.
 	Workers int
 	// DryRun classifies and hashes files without copying them.
 	DryRun bool
+	// Verify re-reads every copied file and checks it against its source.
+	Verify bool
 	// ReportPath is where the .xlsx report is written. If empty, a
 	// timestamped file is created inside OutDir.
 	ReportPath string
@@ -79,7 +99,7 @@ func Run(cfg Config) (Summary, error) {
 
 	workers := cfg.Workers
 	if workers < 1 {
-		workers = 4
+		workers = runtime.NumCPU()
 	}
 
 	excludes := cfg.Excludes
@@ -95,25 +115,43 @@ func Run(cfg Config) (Summary, error) {
 		cfg.Progress.SetTotal(files, bytes)
 	}
 
-	entries := scanner.Walk(cfg.InDir, excludes)
-	records := copier.Run(entries, copier.Options{
-		OutDir:   cfg.OutDir,
-		Workers:  workers,
-		DryRun:   cfg.DryRun,
-		Progress: cfg.Progress,
-	})
-
 	reportPath := cfg.ReportPath
 	if reportPath == "" {
 		reportPath = filepath.Join(cfg.OutDir, fmt.Sprintf("backup_report_%s.xlsx", time.Now().Format("20060102_150405")))
 	}
-	if err := report.Write(reportPath, records); err != nil {
-		return Summary{}, fmt.Errorf("write report: %w", err)
+	// Created before any copying starts, so a bad report path fails fast
+	// instead of after hours of work.
+	rep, err := createReport(reportPath)
+	if err != nil {
+		return Summary{}, fmt.Errorf("create report: %w", err)
 	}
 
-	summary := Summary{ReportPath: reportPath, Total: len(records), Counts: map[model.Status]int{}}
-	for _, r := range records {
+	if !cfg.DryRun {
+		copier.RemoveStaleStaging(cfg.OutDir)
+	}
+
+	summary := Summary{ReportPath: reportPath, Counts: map[model.Status]int{}}
+	var reportErr error
+	entries := scanner.Walk(cfg.InDir, excludes)
+	copier.Stream(entries, copier.Options{
+		OutDir:   cfg.OutDir,
+		Workers:  workers,
+		DryRun:   cfg.DryRun,
+		Verify:   cfg.Verify,
+		Progress: cfg.Progress,
+	}, func(r model.Record) {
+		summary.Total++
 		summary.Counts[r.Status]++
+		if reportErr == nil {
+			reportErr = rep.Add(r)
+		}
+	})
+
+	if err := rep.Close(); err != nil && reportErr == nil {
+		reportErr = err
+	}
+	if reportErr != nil {
+		return Summary{}, fmt.Errorf("write report: %w", reportErr)
 	}
 	return summary, nil
 }

@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `-verify` flag (and a GUI checkbox): re-reads every copied file and checks
+  it against the SHA-256 of its source. A bad copy is deleted and reported
+  as `Failed`.
+- The report now continues on a new sheet (`Report 2`, ...) after 1,048,575
+  rows, Excel's per-sheet limit.
+
+### Changed
+
+- CSV files are now sorted into `Documents/Text/` instead of
+  `Documents/Excel/`: they are plain text, and `Excel/` now only holds real
+  spreadsheet formats.
+- Every report row is also appended to `<report>.xlsx.partial.csv` as it is
+  produced, and that file is deleted once the workbook is saved. If a run
+  crashes, the journal holds everything processed up to that point (an
+  `.xlsx` can only be written in one go at the end).
+- Files are written under a hidden `.sortinel-*.part` name, flushed to disk,
+  size-checked, and only then published under their final name. A run killed
+  mid-copy no longer leaves a truncated file at the real name (which the next
+  run used to treat as a different file and duplicate as `name_1.ext`).
+  Leftover `.part` files are removed at the start of the next run.
+- A destination name is now claimed atomically (hard link, with a
+  stat-then-rename fallback on FAT/exFAT), so workers copying same-named
+  files from different folders can no longer overwrite each other.
+- A file whose size changes while it is being copied is reported as `Failed`
+  instead of being recorded as a success.
+- Copies keep the source's modification time and permissions.
+- The report is streamed to disk as files finish, so memory use no longer
+  grows with the number of files, and an unusable report path is detected
+  before copying starts rather than after.
+- The library default for `Workers` is now the number of CPUs, matching the
+  CLI (it was 4).
+
 ## [0.2.0] - 2026-10-20
 
 ### Added
