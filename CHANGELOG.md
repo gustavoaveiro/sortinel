@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Files whose names are not valid on NTFS, FAT or exFAT (a `:`, `?`, `*`,
+  `"`, `<`, `>` or `|` in the name, a trailing dot or space, or a Windows
+  device name such as `CON`) failed to copy to such drives with "invalid
+  argument". They are now saved under a portable name (`_` for forbidden
+  characters, trailing dots and spaces dropped) and reported as
+  `Success (Renamed)` with the new name in the reason.
+
 ### Changed
 
 - The default exclude list now also skips cache and disposable folders:

@@ -128,7 +128,7 @@ func process(e scanner.Entry, opts Options) model.Record {
 		}
 		rec.Status = model.StatusSuccess
 		rec.Reason = "dry run - not copied"
-		rec.DestPath = filepath.Join(opts.OutDir, string(rec.Category), rec.FileName)
+		rec.DestPath = filepath.Join(opts.OutDir, string(rec.Category), portableName(rec.FileName))
 		return rec
 	}
 
@@ -137,6 +137,7 @@ func process(e scanner.Entry, opts Options) model.Record {
 		return fail(rec, "%v", err)
 	}
 	dir := filepath.Join(opts.OutDir, string(rec.Category))
+	destName := portableName(rec.FileName)
 
 	// The source is only hashed up front when a file of the same name
 	// already exists at the destination - the only case where the content
@@ -156,7 +157,7 @@ func process(e scanner.Entry, opts Options) model.Record {
 		return sourceHash, err
 	}
 
-	duplicate, free, err := findExisting(dir, rec.FileName, rec.SizeBytes, hash)
+	duplicate, free, err := findExisting(dir, destName, rec.SizeBytes, hash)
 	if err != nil {
 		return fail(rec, "resolve destination: %v", err)
 	}
@@ -175,13 +176,21 @@ func process(e scanner.Entry, opts Options) model.Record {
 	defer os.Remove(staged)
 	rec.SHA256 = copiedHash
 
-	place, err := claim(staged, dir, rec.FileName, free, rec.SizeBytes, copiedHash)
+	place, err := claim(staged, dir, destName, free, rec.SizeBytes, copiedHash)
 	if err != nil {
 		return fail(rec, "resolve destination: %v", err)
 	}
 	rec.DestPath = place.path
 	rec.Status = place.status
 	rec.Reason = place.reason
+	if destName != rec.FileName && place.status != model.StatusAlreadyBackedUp {
+		note := fmt.Sprintf("name is not valid on Windows/NTFS/FAT drives, saved as %q", destName)
+		rec.Status = model.StatusRenamed
+		if rec.Reason != "" {
+			note += "; " + rec.Reason
+		}
+		rec.Reason = note
+	}
 
 	if opts.Verify && place.status != model.StatusAlreadyBackedUp {
 		if err := verify(place.path, copiedHash); err != nil {

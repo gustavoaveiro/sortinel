@@ -37,6 +37,12 @@ backup_out/
   bytes/MIME sniffing, so a `.jpg` that's secretly a PNG still ends up in
   `Images/`, and a mislabeled `report.doc` that's actually a PDF ends up in
   `Documents/PDF/`.
+- **Names that work on any drive.** External drives are usually NTFS, FAT
+  or exFAT, which reject names Linux and Android allow. Characters such as
+  `: ? * " < > |` become `_`, trailing dots and spaces are dropped (WhatsApp
+  voice notes are named like `AUD-2026-WA0001.`) and device names such as
+  `CON` get a leading `_`. Such files are reported as `Success (Renamed)`
+  with the new name in the reason.
 - **Never overwrites, never loses a file.** Name collisions are
   auto-renamed (`photo.jpg` → `photo_1.jpg`), and the report records *why*.
 - **Crash-safe copies.** Each file is written under a temporary name,

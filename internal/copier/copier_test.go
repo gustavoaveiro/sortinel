@@ -922,3 +922,73 @@ func TestRun_SyncOptionStillCopiesCorrectly(t *testing.T) {
 		t.Errorf("got %q (%s), want a successful copy", records[0].Status, records[0].Reason)
 	}
 }
+
+func TestRun_InvalidWindowsNameIsSavedUnderAPortableName(t *testing.T) {
+	in := t.TempDir()
+	out := t.TempDir()
+	src := filepath.Join(in, "voice note: 1.")
+	writeFile(t, src, "audio bytes")
+
+	records := runOne(t, src, Options{OutDir: out, Workers: 1})
+
+	rec := records[0]
+	want := filepath.Join(out, string(rec.Category), "voice note_ 1")
+	if rec.DestPath != want {
+		t.Fatalf("destPath = %q, want %q (status %q, reason %s)", rec.DestPath, want, rec.Status, rec.Reason)
+	}
+	if rec.Status != model.StatusRenamed || !strings.Contains(rec.Reason, "voice note_ 1") {
+		t.Errorf("got %q / %q, want Renamed with the new name in the reason", rec.Status, rec.Reason)
+	}
+	if got := readDest(t, want); got != "audio bytes" {
+		t.Errorf("content = %q, want %q", got, "audio bytes")
+	}
+}
+
+func TestRun_SanitizedNameIsRecognizedAsAlreadyBackedUpOnRerun(t *testing.T) {
+	in := t.TempDir()
+	out := t.TempDir()
+	a := filepath.Join(in, "a", "note?.txt")
+	b := filepath.Join(in, "b", "note_.txt")
+	writeFile(t, a, "first")
+	writeFile(t, b, "second, different")
+
+	for _, src := range []string{a, b} {
+		runOne(t, src, Options{OutDir: out, Workers: 1})
+	}
+	records := runOne(t, a, Options{OutDir: out, Workers: 1}) // second pass
+
+	if records[0].Status != model.StatusAlreadyBackedUp {
+		t.Errorf("rerun status = %q, want Already Backed Up (reason: %s)", records[0].Status, records[0].Reason)
+	}
+}
+
+func TestRun_DryRunReportsThePortableDestination(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "a:b.txt")
+	writeFile(t, src, "hello")
+	out := t.TempDir()
+
+	records := runOne(t, src, Options{OutDir: out, Workers: 1, DryRun: true})
+
+	if want := filepath.Join(out, string(model.CategoryText), "a_b.txt"); records[0].DestPath != want {
+		t.Errorf("destPath = %q, want %q", records[0].DestPath, want)
+	}
+}
+
+func TestRun_InvalidNameCollidingWithADifferentFileKeepsBothReasons(t *testing.T) {
+	in := t.TempDir()
+	out := t.TempDir()
+	dir := filepath.Join(out, string(model.CategoryText))
+	writeFile(t, filepath.Join(dir, "a_b.txt"), "someone else's content")
+	src := filepath.Join(in, "a:b.txt")
+	writeFile(t, src, "mine")
+
+	records := runOne(t, src, Options{OutDir: out, Workers: 1})
+
+	rec := records[0]
+	if rec.DestPath != filepath.Join(dir, "a_b_1.txt") {
+		t.Errorf("destPath = %q, want a_b_1.txt", rec.DestPath)
+	}
+	if !strings.Contains(rec.Reason, "not valid on Windows") || !strings.Contains(rec.Reason, "name collision") {
+		t.Errorf("reason %q should mention both the invalid name and the collision", rec.Reason)
+	}
+}

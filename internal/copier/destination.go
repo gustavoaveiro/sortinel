@@ -37,6 +37,39 @@ type placement struct {
 // makes the content hash necessary.
 type hashFunc func() (string, error)
 
+// windowsReserved are device names Windows refuses as a file's base name
+// (CON, NUL, COM1, ...), whatever the extension.
+var windowsReserved = map[string]bool{
+	"CON": true, "PRN": true, "AUX": true, "NUL": true,
+	"COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true,
+	"COM6": true, "COM7": true, "COM8": true, "COM9": true,
+	"LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true,
+	"LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
+}
+
+// portableName returns fileName in a form every common filesystem accepts.
+// NTFS, FAT and exFAT (the usual formats of an external backup drive) reject
+// names that Linux and Android allow: characters like : ? * " < > | and
+// control characters, names ending in a dot or space, and device names such
+// as CON or NUL. Such characters become "_", trailing dots and spaces are
+// dropped and a reserved name gets a leading "_".
+func portableName(fileName string) string {
+	name := strings.Map(func(r rune) rune {
+		if r < 0x20 || strings.ContainsRune(`<>:"\|?*`, r) {
+			return '_'
+		}
+		return r
+	}, fileName)
+	name = strings.TrimRight(name, ". ")
+	if name == "" {
+		return "_"
+	}
+	if windowsReserved[strings.ToUpper(strings.SplitN(name, ".", 2)[0])] {
+		name = "_" + name
+	}
+	return name
+}
+
 // splitName returns the parts of fileName that collision suffixes go
 // between, e.g. "photo.jpg" -> ("photo", ".jpg").
 func splitName(fileName string) (base, ext string) {

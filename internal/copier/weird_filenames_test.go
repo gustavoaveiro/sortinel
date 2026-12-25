@@ -57,10 +57,10 @@ func TestRun_UnicodeAndEmojiFilenames(t *testing.T) {
 }
 
 func TestRun_FilenameWithSpacesAndSpecialCharacters(t *testing.T) {
-	// Parens, brackets, quotes, ampersands, semicolons - our code never
+	// Parens, brackets, apostrophes, ampersands, semicolons - our code never
 	// builds a shell string from a filename (os.Open/os.Create take the
 	// path directly, no shell involved), so this should just work.
-	name := `My Notes (2024) [final] - "copy" & more; v2.txt`
+	name := `My Notes (2024) [final] - 'copy' & more; v2.txt`
 
 	in := t.TempDir()
 	out := t.TempDir()

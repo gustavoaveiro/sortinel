@@ -334,3 +334,26 @@ func TestPublish_FallbackLstatErrorPropagates(t *testing.T) {
 		t.Fatalf("publish error = %v, want a non-ErrExist error", err)
 	}
 }
+
+func TestPortableName(t *testing.T) {
+	for _, tc := range []struct{ name, in, want string }{
+		{"ordinary names are untouched", "photo 1 (copy).jpg", "photo 1 (copy).jpg"},
+		{"keeps dots and unicode", "relatório.v2.final.pdf", "relatório.v2.final.pdf"},
+		{"colon", "com.app:channel_2026.tlog", "com.app_channel_2026.tlog"},
+		{"every forbidden character", `a<b>c:d"e\f|g?h*i.txt`, "a_b_c_d_e_f_g_h_i.txt"},
+		{"control character", "a\x01b.txt", "a_b.txt"},
+		{"trailing dot (WhatsApp voice notes)", "AUD-20260411-WA0001.", "AUD-20260411-WA0001"},
+		{"trailing spaces and dots", "name. . ", "name"},
+		{"only dots", "...", "_"},
+		{"reserved device name", "CON", "_CON"},
+		{"reserved name with extension, any case", "nul.txt", "_nul.txt"},
+		{"reserved name as a prefix is fine", "console.txt", "console.txt"},
+		{"dotfile is kept", ".hidden", ".hidden"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := portableName(tc.in); got != tc.want {
+				t.Errorf("portableName(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
