@@ -51,8 +51,9 @@ backup_out/
   can't accidentally loop forever or copy things from outside the source
   tree.
 - **Excludes noise by default.** `.git`, `node_modules`, `__pycache__` and
-  similar build/VCS directories are pruned entirely (never scanned), and
-  junk files (`*.tmp`, `.DS_Store`, `Thumbs.db`, ...) are skipped - both
+  similar build/VCS directories, and cache and thumbnail folders (`.cache`,
+  `.thumbnails`, ...) are pruned entirely (never scanned), and junk files
+  (`*.tmp`, `.DS_Store`, `Thumbs.db`, ...) are skipped - both
   configurable, see [Excluding files](#excluding-files).
 - **Parallel copying** with a configurable worker pool.
 - **Live progress with ETA.** A metadata-only pre-scan sizes up the whole
@@ -150,16 +151,29 @@ Every run skips a built-in list of common noise by default
 (`scanner.DefaultExcludes`):
 
 ```
-.git  .svn  .hg  node_modules
-__pycache__  .pytest_cache  .mypy_cache  .tox
-.DS_Store  Thumbs.db  desktop.ini
-*.tmp  *.temp  *.part  *.crdownload
+Version control   .git  .svn  .hg
+Tool caches       node_modules  __pycache__  .pytest_cache  .mypy_cache
+                  .ruff_cache  .tox  .parcel-cache  .eslintcache
+System caches     .cache  .thumbnails  Code Cache  GPUCache  ShaderCache
+                  GrShaderCache  CachedData  code_cache
+Trash / OS        .Trash  .Trash-*  $RECYCLE.BIN  System Volume Information
+                  .DS_Store  Thumbs.db  desktop.ini
+Temp and locks    *.tmp  *.temp  *.part  *.crdownload  .~lock.*#  ~$*
 ```
+
+These are things that are rebuilt automatically or are disposable, and they
+often account for most of the files in a tree (a phone backup, for example,
+can hold tens of thousands of thumbnails and app caches). Only names that
+are unmistakably caches are on the list; app-specific folders such as
+`com.spotify.music` (an Android app's offline cache) are not, since the same
+name can't be assumed to be disposable for everyone - add those with
+`-exclude`.
 
 A pattern matching a **directory's** name prunes that whole subtree (it's
 never scanned at all); a pattern matching a **file's** name skips just that
 file, recorded in the report as `Skipped - Excluded` with which pattern
-matched. Patterns are matched against the file/directory's base name only
+matched. A pruned **directory** is not listed in the report, only excluded
+files are. Patterns are matched against the file/directory's base name only
 (e.g. `*.tmp`, not a full path like `foo/*.tmp`).
 
 Add your own patterns on top of the defaults:

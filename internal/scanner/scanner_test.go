@@ -394,3 +394,49 @@ func mustMkdir(t *testing.T, path string) {
 		t.Fatalf("MkdirAll(%q): %v", path, err)
 	}
 }
+
+func TestDefaultExcludes_SkipCachesButKeepRealFiles(t *testing.T) {
+	root := t.TempDir()
+	keep := []string{
+		"photo.jpg", "cache.txt", "Cache/notes.md", "thumbnails/real.png",
+		"my.cache.d/file.txt", "Trash-notes.txt", "~notes.txt",
+	}
+	skipped := []string{
+		".cache/x.bin", "app/.thumbnails/1.jpg", "Code Cache/js/a",
+		"GPUCache/data_0", "ShaderCache/s", "GrShaderCache/g", "CachedData/c",
+		"app/code_cache/c.dex", ".ruff_cache/r", ".parcel-cache/p",
+		".Trash/old.txt", ".Trash-1000/info/x.trashinfo", "$RECYCLE.BIN/d",
+		"System Volume Information/s", "lib/__pycache__/m.pyc", ".git/HEAD",
+		".~lock.Report.odt#", "~$Budget.xlsx", "download.crdownload",
+	}
+	for _, rel := range append(append([]string{}, keep...), skipped...) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		mustMkdir(t, filepath.Dir(path))
+		mustWriteFile(t, path, "x")
+	}
+
+	got := map[string]bool{}
+	for _, e := range drain(t, root, DefaultExcludes) {
+		rel, _ := filepath.Rel(root, e.Path)
+		if e.Kind == KindFile {
+			got[filepath.ToSlash(rel)] = true
+		}
+	}
+
+	for _, rel := range keep {
+		if !got[rel] {
+			t.Errorf("%s was excluded but is a real file", rel)
+		}
+	}
+	for _, rel := range skipped {
+		if got[rel] {
+			t.Errorf("%s should have been excluded by default", rel)
+		}
+	}
+}
+
+func TestDefaultExcludes_AreValidPatterns(t *testing.T) {
+	if err := ValidatePatterns(DefaultExcludes); err != nil {
+		t.Fatalf("DefaultExcludes contains an invalid pattern: %v", err)
+	}
+}

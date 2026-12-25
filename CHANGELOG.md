@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The default exclude list now also skips cache and disposable folders:
+  `.cache`, `.thumbnails`, `Code Cache`, `GPUCache`, `ShaderCache`,
+  `GrShaderCache`, `CachedData`, `code_cache`, `.ruff_cache`,
+  `.parcel-cache`, `.eslintcache`, trash folders (`.Trash`, `.Trash-*`,
+  `$RECYCLE.BIN`, `System Volume Information`) and editor lock files
+  (`.~lock.*#`, `~$*`). Runs on the same tree can therefore process fewer
+  files than before; pass `-no-default-excludes` for the old behaviour.
+
 ### Added
 
 - `-sync` flag (and a GUI checkbox) to fsync every copy before it is

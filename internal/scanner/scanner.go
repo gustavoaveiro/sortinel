@@ -27,15 +27,26 @@ const (
 
 // DefaultExcludes are glob patterns (matched against a file or directory's
 // base name, not its full path) skipped unless the caller opts out. They
-// cover version-control metadata and language/tool build caches that are
-// reproducible, not meaningful to back up, and often make up the bulk of a
-// project tree's file count.
+// cover version-control metadata, build/tool caches, thumbnail and browser
+// caches, trash folders and editor lock files: reproducible or disposable
+// data, not meaningful to back up, and often the bulk of a tree's file
+// count. Because only base names are matched, every entry is a name that
+// is distinctive enough not to hit ordinary user folders; app-specific
+// folders (e.g. an Android package's data) belong in -exclude instead.
 var DefaultExcludes = []string{
+	// Version control.
 	".git", ".svn", ".hg",
-	"node_modules",
-	"__pycache__", ".pytest_cache", ".mypy_cache", ".tox",
+	// Language and tool caches.
+	"node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+	".tox", ".parcel-cache", ".eslintcache",
+	// System, thumbnail, browser/Electron and Android caches.
+	".cache", ".thumbnails", "Code Cache", "GPUCache", "ShaderCache",
+	"GrShaderCache", "CachedData", "code_cache",
+	// Trash and OS bookkeeping.
+	".Trash", ".Trash-*", "$RECYCLE.BIN", "System Volume Information",
 	".DS_Store", "Thumbs.db", "desktop.ini",
-	"*.tmp", "*.temp", "*.part", "*.crdownload",
+	// Temporary, partial and lock files.
+	"*.tmp", "*.temp", "*.part", "*.crdownload", ".~lock.*#", "~$*",
 }
 
 // Entry is one item produced while walking the source tree.
