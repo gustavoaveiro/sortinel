@@ -5,6 +5,7 @@ package progress
 
 import (
 	"fmt"
+	"io"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -169,4 +170,33 @@ func RenderBar(s Snapshot, width int) string {
 	filled := int(pct*float64(width) + 0.5)
 	bar := strings.Repeat("=", filled) + strings.Repeat(" ", width-filled)
 	return fmt.Sprintf("[%s] %5.1f%%  %s", bar, pct*100, RenderLabel(s))
+}
+
+// RenderLine renders one self-contained progress line with a timestamp,
+// suitable for a log file or journal where a \r-updated bar can't be used.
+func RenderLine(now time.Time, s Snapshot) string {
+	return fmt.Sprintf("%s %5.1f%%  %s", now.Format("2006-01-02 15:04:05"), s.Percent()*100, RenderLabel(s))
+}
+
+// LogEvery writes a RenderLine to w every interval until stop is closed,
+// then one final line, and returns. It is what a run without a terminal
+// (a service, nohup, a dropped ssh session) uses instead of the live bar.
+func LogEvery(w io.Writer, t *Tracker, interval time.Duration, stop <-chan struct{}) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	logLines(w, t.Snapshot, time.Now, ticker.C, stop)
+}
+
+// logLines is LogEvery's loop with the clock and tick source injected, so
+// tests can drive it deterministically instead of waiting on real time.
+func logLines(w io.Writer, snapshot func() Snapshot, now func() time.Time, ticks <-chan time.Time, stop <-chan struct{}) {
+	for {
+		select {
+		case <-ticks:
+			fmt.Fprintln(w, RenderLine(now(), snapshot()))
+		case <-stop:
+			fmt.Fprintln(w, RenderLine(now(), snapshot()))
+			return
+		}
+	}
 }

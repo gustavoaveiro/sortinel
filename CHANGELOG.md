@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Progress lines for runs without a terminal: when stderr isn't a TTY
+  (systemd, `nohup`, a dropped ssh session) the CLI prints a timestamped
+  line with percentage, speed and ETA every 30 seconds instead of nothing.
+  Change the interval with `-progress-interval`.
+
 ### Fixed
 
 - Files whose names are not valid on NTFS, FAT or exFAT (a `:`, `?`, `*`,

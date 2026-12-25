@@ -62,6 +62,10 @@ backup_out/
   (`*.tmp`, `.DS_Store`, `Thumbs.db`, ...) are skipped - both
   configurable, see [Excluding files](#excluding-files).
 - **Parallel copying** with a configurable worker pool.
+- **Progress you can follow anywhere.** In a terminal, a live bar; when
+  output isn't a terminal (a systemd service, `nohup`, a dropped ssh
+  session) a plain line with percentage, speed and ETA is printed to stderr
+  every 30 seconds (`-progress-interval`).
 - **Live progress with ETA.** A metadata-only pre-scan sizes up the whole
   job first, then a progress bar (CLI) or progress widget (GUI) tracks
   bytes/files done and an estimated time to completion based on observed
@@ -117,6 +121,8 @@ Usage of sortinel:
         disable the built-in excludes (.git, node_modules, __pycache__, *.tmp, etc.)
   -out string
         destination directory for the organized backup (required unless -gui)
+  -progress-interval duration
+        how often to print a progress line when stderr is not a terminal (default 30s)
   -report string
         path for the .xlsx report (default: <out>/backup_report_<timestamp>.xlsx)
   -version

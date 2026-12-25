@@ -23,17 +23,18 @@ var version = "dev"
 
 func main() {
 	var (
-		in         = flag.String("in", "", "source directory to scan (required unless -gui)")
-		out        = flag.String("out", "", "destination directory for the organized backup (required unless -gui)")
-		workers    = flag.Int("workers", runtime.NumCPU(), "number of concurrent copy workers")
-		reportPath = flag.String("report", "", "path for the .xlsx report (default: <out>/backup_report_<timestamp>.xlsx)")
-		dryRun     = flag.Bool("dry-run", false, "scan and classify files without copying them")
-		syncCopies = flag.Bool("sync", false, "fsync every copy before publishing it, so it survives power loss (can be much slower, e.g. on NTFS/FUSE disks)")
-		verify     = flag.Bool("verify", false, "re-read every copied file and check it against its source (slower)")
-		exclude    = flag.String("exclude", "", "comma-separated glob patterns (matched against file/directory names) to skip, e.g. \"*.tmp,.git\"")
-		noDefaults = flag.Bool("no-default-excludes", false, "disable the built-in excludes (.git, node_modules, __pycache__, *.tmp, etc.)")
-		useGUI     = flag.Bool("gui", false, "launch the graphical interface instead of running from flags")
-		showVer    = flag.Bool("version", false, "print the version and exit")
+		in            = flag.String("in", "", "source directory to scan (required unless -gui)")
+		out           = flag.String("out", "", "destination directory for the organized backup (required unless -gui)")
+		workers       = flag.Int("workers", runtime.NumCPU(), "number of concurrent copy workers")
+		reportPath    = flag.String("report", "", "path for the .xlsx report (default: <out>/backup_report_<timestamp>.xlsx)")
+		dryRun        = flag.Bool("dry-run", false, "scan and classify files without copying them")
+		syncCopies    = flag.Bool("sync", false, "fsync every copy before publishing it, so it survives power loss (can be much slower, e.g. on NTFS/FUSE disks)")
+		verify        = flag.Bool("verify", false, "re-read every copied file and check it against its source (slower)")
+		exclude       = flag.String("exclude", "", "comma-separated glob patterns (matched against file/directory names) to skip, e.g. \"*.tmp,.git\"")
+		noDefaults    = flag.Bool("no-default-excludes", false, "disable the built-in excludes (.git, node_modules, __pycache__, *.tmp, etc.)")
+		progressEvery = flag.Duration("progress-interval", 30*time.Second, "how often to print a progress line when stderr is not a terminal (e.g. under systemd or nohup)")
+		useGUI        = flag.Bool("gui", false, "launch the graphical interface instead of running from flags")
+		showVer       = flag.Bool("version", false, "print the version and exit")
 	)
 	flag.Parse()
 
@@ -54,7 +55,7 @@ func main() {
 	}
 
 	tracker := progress.NewTracker()
-	stopRender, renderDone := startProgressRendering(tracker)
+	stopRender, renderDone := startProgressRendering(tracker, *progressEvery)
 
 	summary, err := app.Run(app.Config{
 		InDir:             *in,
@@ -94,12 +95,15 @@ func main() {
 // no-op when stderr isn't a terminal, since overwriting a line with \r
 // only makes sense interactively. The returned done channel is closed once
 // rendering has fully stopped (including the final 100% line).
-func startProgressRendering(t *progress.Tracker) (stop chan struct{}, done chan struct{}) {
+func startProgressRendering(t *progress.Tracker, logEvery time.Duration) (stop chan struct{}, done chan struct{}) {
 	stop = make(chan struct{})
 	done = make(chan struct{})
 
 	if !term.IsTerminal(int(os.Stderr.Fd())) {
-		close(done)
+		go func() {
+			defer close(done)
+			progress.LogEvery(os.Stderr, t, logEvery, stop)
+		}()
 		return stop, done
 	}
 

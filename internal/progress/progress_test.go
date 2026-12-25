@@ -1,8 +1,10 @@
 package progress
 
 import (
+	"bytes"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -210,5 +212,71 @@ func TestRenderBar_EmptyBar(t *testing.T) {
 	bar := RenderBar(s, 5)
 	if !strings.Contains(bar, "[     ]") {
 		t.Errorf("RenderBar() = %q, want an empty bar", bar)
+	}
+}
+
+func TestRenderLine_PrefixesTimestampAndPercent(t *testing.T) {
+	snap := Snapshot{FilesDone: 25, FilesTotal: 100, BytesDone: 50, BytesTotal: 200, Elapsed: time.Second}
+	now := time.Date(2026, 1, 2, 15, 4, 5, 0, time.UTC)
+
+	got := RenderLine(now, snap)
+
+	want := "2026-01-02 15:04:05  25.0%  " + RenderLabel(snap)
+	if got != want {
+		t.Errorf("RenderLine = %q, want %q", got, want)
+	}
+}
+
+// lineSink forwards each line written to it over a channel, letting a test
+// wait for a line to be fully written before moving on.
+type lineSink chan string
+
+func (l lineSink) Write(p []byte) (int, error) {
+	l <- strings.TrimSpace(string(p))
+	return len(p), nil
+}
+
+func TestLogLines_WritesOneLinePerTickAndAFinalLineOnStop(t *testing.T) {
+	lines := make(lineSink)
+	ticks := make(chan time.Time)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	now := func() time.Time { return time.Date(2026, 1, 2, 15, 4, 5, 0, time.UTC) }
+	quarter := Snapshot{FilesDone: 1, FilesTotal: 4, BytesDone: 25, BytesTotal: 100}
+	full := Snapshot{FilesDone: 4, FilesTotal: 4, BytesDone: 100, BytesTotal: 100}
+	var current atomic.Value
+	current.Store(quarter)
+	snapshot := func() Snapshot { return current.Load().(Snapshot) }
+
+	go func() {
+		defer close(done)
+		logLines(lines, snapshot, now, ticks, stop)
+	}()
+
+	ticks <- now()
+	if got, want := <-lines, RenderLine(now(), quarter); got != want {
+		t.Errorf("first tick line = %q, want %q", got, want)
+	}
+	current.Store(full)
+	ticks <- now()
+	if got, want := <-lines, RenderLine(now(), full); got != want {
+		t.Errorf("second tick line = %q, want %q", got, want)
+	}
+	close(stop)
+	if got, want := <-lines, RenderLine(now(), full); got != want {
+		t.Errorf("final line = %q, want %q", got, want)
+	}
+	<-done
+}
+
+func TestLogEvery_StopsAndWritesAFinalLine(t *testing.T) {
+	var out bytes.Buffer
+	stop := make(chan struct{})
+	close(stop)
+
+	LogEvery(&out, NewTracker(), time.Hour, stop)
+
+	if !strings.Contains(out.String(), "0.0%") {
+		t.Errorf("expected a final progress line, got %q", out.String())
 	}
 }
