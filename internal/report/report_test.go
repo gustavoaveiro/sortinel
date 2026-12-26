@@ -22,7 +22,7 @@ func sampleRecords() []model.Record {
 		{
 			SourcePath: "/in/a.pdf", DestPath: "/out/Documents/PDF/a.pdf", FileName: "a.pdf",
 			DetectedType: "application/pdf", Category: model.CategoryPDF, Status: model.StatusSuccess,
-			SizeBytes: 123, SHA256: "abc123", Timestamp: ts,
+			SizeBytes: 123, SHA256: "abc123", Timestamp: ts, SourceRemoved: true,
 		},
 		{
 			SourcePath: "/in/b.bin", DestPath: "", FileName: "b.bin",
@@ -81,6 +81,9 @@ func TestWriter_ProducesReadableWorkbook(t *testing.T) {
 	}
 	if rows[1][9] != "2026-01-02 15:04:05" {
 		t.Errorf("row 1 Timestamp = %q, want 2026-01-02 15:04:05", rows[1][9])
+	}
+	if rows[0][10] != "Source Removed" || rows[1][10] != "Yes" || rows[2][10] != "No" {
+		t.Errorf("Source Removed column = %q / %q / %q, want header, Yes, No", rows[0][10], rows[1][10], rows[2][10])
 	}
 }
 

@@ -129,6 +129,8 @@ Usage of sortinel:
         print the version and exit
   -sync
         fsync every copy before publishing it, so it survives power loss (can be much slower, e.g. on NTFS/FUSE disks)
+  -move
+        DELETE each original once its copy is verified, instead of keeping both (try -dry-run first)
   -verify
         re-read every copied file and check it against its source (slower)
   -workers int
@@ -156,6 +158,38 @@ verified by checksum) are skipped automatically:
 ```sh
 sortinel -in ~/old-hard-drive -out ~/sorted-backup
 ```
+
+## Moving instead of copying
+
+By default sortinel copies, so you need room for a second copy. With
+`-move` it **deletes each original once its content is confirmed safe at the
+destination**, so a full disk can be organised in place:
+
+```sh
+sortinel -in ~/Downloads -out ~/Downloads-sorted -dry-run -move   # look first
+sortinel -in ~/Downloads -out ~/Downloads-sorted -move
+```
+
+On the same filesystem a move is a hard link plus a delete: no data is
+copied and no extra space is used. On another filesystem the file is copied,
+re-read and compared by SHA-256, and only then deleted.
+
+An original is deleted only if **all** of these hold, and kept (with the
+reason in the report) otherwise:
+
+- the destination is confirmed identical: hard-linked to it, or hashed equal
+  to it, or an identical file was already there from an earlier run;
+- the original still has the size and modification time the scan saw, so a
+  file edited during the run is never deleted;
+- the removal itself succeeds.
+
+Symlinks, excluded files, unreadable files and anything that failed are
+never touched, and `-dry-run` never deletes. The report's *Source Removed*
+column says, per file, whether the original was deleted. Folders that end up
+empty are left in place.
+
+The output folder must not be inside the input folder (this is checked for
+every mode, not just `-move`).
 
 ## Excluding files
 
@@ -217,6 +251,7 @@ source tree:
 | Size (bytes) | File size |
 | SHA-256 | Content checksum |
 | Timestamp | When it was processed |
+| Source Removed | `Yes` if `-move` deleted the original, otherwise `No` |
 
 While a run is in progress, every row is also appended to
 `<report>.xlsx.partial.csv`, which is deleted once the workbook is saved. If

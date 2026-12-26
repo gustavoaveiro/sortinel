@@ -23,6 +23,10 @@ var maxCollisionAttempts = 10000
 // a package variable so tests can simulate filesystems without hard links.
 var linkFile = os.Link
 
+// renameFile is os.Rename, a package variable so tests can simulate a move
+// across filesystems, which fails with EXDEV.
+var renameFile = os.Rename
+
 // placement describes where a file ended up (or why it didn't move) after
 // resolving name collisions against files already present in the
 // destination directory.
@@ -152,7 +156,7 @@ func publish(staged, candidate string) error {
 	} else if !errors.Is(statErr, fs.ErrNotExist) {
 		return statErr
 	}
-	return os.Rename(staged, candidate)
+	return renameFile(staged, candidate)
 }
 
 // claim publishes staged under the first free collision name at or after

@@ -45,5 +45,8 @@ type Record struct {
 	Reason       string
 	SizeBytes    int64
 	SHA256       string
-	Timestamp    time.Time
+	// SourceRemoved is set when the original was deleted because the run
+	// moves files and the copy was confirmed safe.
+	SourceRemoved bool
+	Timestamp     time.Time
 }

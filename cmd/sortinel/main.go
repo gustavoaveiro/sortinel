@@ -28,6 +28,7 @@ func main() {
 		workers       = flag.Int("workers", runtime.NumCPU(), "number of concurrent copy workers")
 		reportPath    = flag.String("report", "", "path for the .xlsx report (default: <out>/backup_report_<timestamp>.xlsx)")
 		dryRun        = flag.Bool("dry-run", false, "scan and classify files without copying them")
+		move          = flag.Bool("move", false, "DELETE each original once its copy is verified, instead of keeping both (try -dry-run first)")
 		syncCopies    = flag.Bool("sync", false, "fsync every copy before publishing it, so it survives power loss (can be much slower, e.g. on NTFS/FUSE disks)")
 		verify        = flag.Bool("verify", false, "re-read every copied file and check it against its source (slower)")
 		exclude       = flag.String("exclude", "", "comma-separated glob patterns (matched against file/directory names) to skip, e.g. \"*.tmp,.git\"")
@@ -64,6 +65,7 @@ func main() {
 		DryRun:            *dryRun,
 		Verify:            *verify,
 		Sync:              *syncCopies,
+		Move:              *move,
 		ReportPath:        *reportPath,
 		Progress:          tracker,
 		Excludes:          app.ParseExcludePatterns(*exclude),

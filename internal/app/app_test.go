@@ -442,3 +442,106 @@ func TestRun_DefaultsWorkersToCPUCount(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 }
+
+func TestRun_MoveDeletesOriginalsAndSaysSoInTheReport(t *testing.T) {
+	in := t.TempDir()
+	out := t.TempDir()
+	writeFile(t, filepath.Join(in, "a.txt"), "aaa")
+	writeFile(t, filepath.Join(in, "sub", "b.txt"), "bbb")
+	reportPath := filepath.Join(t.TempDir(), "r.xlsx")
+
+	summary, err := Run(Config{InDir: in, OutDir: out, ReportPath: reportPath, Move: true})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if summary.Counts[model.StatusSuccess] != 2 {
+		t.Errorf("Success count = %d, want 2", summary.Counts[model.StatusSuccess])
+	}
+	for _, name := range []string{"a.txt", filepath.Join("sub", "b.txt")} {
+		if _, err := os.Stat(filepath.Join(in, name)); !os.IsNotExist(err) {
+			t.Errorf("%s was not moved out of the input folder (err: %v)", name, err)
+		}
+	}
+	f, err := excelize.OpenFile(reportPath)
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	defer f.Close()
+	rows, _ := f.GetRows("Report")
+	if len(rows) != 3 || rows[1][10] != "Yes" || rows[2][10] != "Yes" {
+		t.Errorf("report rows = %v, want two moved files marked Yes", rows)
+	}
+}
+
+func TestRun_CopyKeepsOriginalsAndSaysNoInTheReport(t *testing.T) {
+	in := t.TempDir()
+	writeFile(t, filepath.Join(in, "a.txt"), "aaa")
+	reportPath := filepath.Join(t.TempDir(), "r.xlsx")
+
+	if _, err := Run(Config{InDir: in, OutDir: t.TempDir(), ReportPath: reportPath}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(in, "a.txt")); err != nil {
+		t.Errorf("a copy run removed its original: %v", err)
+	}
+	f, _ := excelize.OpenFile(reportPath)
+	defer f.Close()
+	if rows, _ := f.GetRows("Report"); rows[1][10] != "No" {
+		t.Errorf("Source Removed = %q, want No", rows[1][10])
+	}
+}
+
+func TestRun_OutputInsideInputIsRejected(t *testing.T) {
+	in := t.TempDir()
+	writeFile(t, filepath.Join(in, "a.txt"), "aaa")
+
+	for name, out := range map[string]string{
+		"same folder": in,
+		"subfolder":   filepath.Join(in, "backup"),
+		"deeper":      filepath.Join(in, "x", "y", "backup"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Run(Config{InDir: in, OutDir: out, Move: true}); err == nil {
+				t.Fatal("expected an error, got nil")
+			}
+			if _, err := os.Stat(filepath.Join(in, "a.txt")); err != nil {
+				t.Errorf("the input was touched: %v", err)
+			}
+		})
+	}
+}
+
+func TestWithin(t *testing.T) {
+	sep := string(filepath.Separator)
+	for _, tc := range []struct {
+		name, path, dir string
+		want            bool
+	}{
+		{"same", sep + "data" + sep + "in", sep + "data" + sep + "in", true},
+		{"inside", sep + "data" + sep + "in" + sep + "out", sep + "data" + sep + "in", true},
+		{"sibling with a shared prefix", sep + "data" + sep + "in2", sep + "data" + sep + "in", false},
+		{"parent", sep + "data", sep + "data" + sep + "in", false},
+		{"unrelated", sep + "other", sep + "data" + sep + "in", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := within(tc.path, tc.dir); got != tc.want {
+				t.Errorf("within(%q, %q) = %v, want %v", tc.path, tc.dir, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWithin_FallsBackToTheGivenPathWhenAbsFails(t *testing.T) {
+	original := absPath
+	absPath = func(string) (string, error) { return "", errors.New("no working directory") }
+	defer func() { absPath = original }()
+
+	if !within("in/out", "in") {
+		t.Error("within(in/out, in) = false, want true using the paths as given")
+	}
+	if within("other", "in") {
+		t.Error("within(other, in) = true, want false")
+	}
+}

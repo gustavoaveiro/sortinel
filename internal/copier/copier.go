@@ -35,6 +35,11 @@ type Options struct {
 	// Sync fsyncs every copy before publishing it, so finished files
 	// survive a power loss. Much slower on some filesystems.
 	Sync bool
+	// Move deletes each original once its content is confirmed safe at the
+	// destination (see finishMove), so a tree can be organised in place
+	// without room for a second copy. Copies are always re-read and
+	// verified before their original is removed.
+	Move bool
 	// Verify re-reads every newly written file and checks it against the
 	// hash of the source, catching write errors the filesystem didn't
 	// report. It roughly doubles the I/O of a run.
@@ -128,6 +133,9 @@ func process(e scanner.Entry, opts Options) model.Record {
 		}
 		rec.Status = model.StatusSuccess
 		rec.Reason = "dry run - not copied"
+		if opts.Move {
+			rec.Reason = "dry run - not moved"
+		}
 		rec.DestPath = filepath.Join(opts.OutDir, string(rec.Category), portableName(rec.FileName))
 		return rec
 	}
@@ -166,10 +174,36 @@ func process(e scanner.Entry, opts Options) model.Record {
 		rec.DestPath = duplicate
 		rec.Status = model.StatusAlreadyBackedUp
 		rec.Reason = fmt.Sprintf("identical file already backed up at %s", duplicate)
-		return rec
+		return finishMove(rec, e, opts)
 	}
 
-	staged, copiedHash, err := stage(br, dir, e.Info, opts.Sync)
+	copySource := io.Reader(br)
+	if opts.Move {
+		// Try to move the original in place first: on the same
+		// filesystem that is a hard link plus a delete, with no data
+		// copied and no extra space needed.
+		h, err := hash()
+		if err != nil {
+			return fail(rec, "hash: %v", err)
+		}
+		src.Close() // an open file can't be deleted on Windows
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fail(rec, "create category dir: %v", err)
+		}
+		if place, err := claim(e.Path, dir, destName, free, rec.SizeBytes, h); err == nil {
+			rec.SHA256 = h
+			return finishMove(withPlacement(rec, place, destName), e, opts)
+		}
+		// Another filesystem, or no hard links: copy, verify, then delete.
+		again, err := openSource(e.Path)
+		if err != nil {
+			return fail(rec, "open source: %v", err)
+		}
+		defer again.Close()
+		copySource = again
+	}
+
+	staged, copiedHash, err := stage(copySource, dir, e.Info, opts.Sync)
 	if err != nil {
 		return fail(rec, "copy: %v", err)
 	}
@@ -180,23 +214,29 @@ func process(e scanner.Entry, opts Options) model.Record {
 	if err != nil {
 		return fail(rec, "resolve destination: %v", err)
 	}
-	rec.DestPath = place.path
-	rec.Status = place.status
-	rec.Reason = place.reason
-	if destName != rec.FileName && place.status != model.StatusAlreadyBackedUp {
-		note := fmt.Sprintf("name is not valid on Windows/NTFS/FAT drives, saved as %q", destName)
-		rec.Status = model.StatusRenamed
-		if rec.Reason != "" {
-			note += "; " + rec.Reason
-		}
-		rec.Reason = note
-	}
+	rec = withPlacement(rec, place, destName)
 
-	if opts.Verify && place.status != model.StatusAlreadyBackedUp {
+	if (opts.Verify || opts.Move) && place.status != model.StatusAlreadyBackedUp {
 		if err := verify(place.path, copiedHash); err != nil {
 			os.Remove(place.path)
 			return fail(rec, "verify: %v", err)
 		}
+	}
+	if c, ok := copySource.(io.Closer); ok && opts.Move {
+		c.Close() // release the original before deleting it
+	}
+	return finishMove(rec, e, opts)
+}
+
+// withPlacement records where a file ended up, noting when its name had to
+// be changed to be valid on Windows-style filesystems.
+func withPlacement(rec model.Record, place placement, destName string) model.Record {
+	rec.DestPath = place.path
+	rec.Status = place.status
+	rec.Reason = place.reason
+	if destName != rec.FileName && place.status != model.StatusAlreadyBackedUp {
+		rec.Status = model.StatusRenamed
+		rec.Reason = appendNote(fmt.Sprintf("name is not valid on Windows/NTFS/FAT drives, saved as %q", destName), place.reason)
 	}
 	return rec
 }

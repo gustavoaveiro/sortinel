@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `-move` (and a GUI checkbox): delete each original once its content is
+  confirmed safe at the destination, so a full disk can be organised in
+  place. On one filesystem it is a hard link plus a delete (no extra space);
+  across filesystems the copy is re-read and hash-checked first. Originals
+  that changed after the scan, failed, or were skipped are never removed.
+- A *Source Removed* column in the report.
+
+### Fixed
+
+- The output folder may no longer be inside the input folder (or the same
+  folder): a run would have scanned its own output.
+
+### Added
+
 - Progress lines for runs without a terminal: when stderr isn't a TTY
   (systemd, `nohup`, a dropped ssh session) the CLI prints a timestamped
   line with percentage, speed and ETA every 30 seconds instead of nothing.

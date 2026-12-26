@@ -23,7 +23,7 @@ var maxRowsPerSheet = 1_048_575
 
 var columns = []string{
 	"Source Path", "Destination Path", "File Name", "Detected Type",
-	"Category", "Status", "Reason", "Size (bytes)", "SHA-256", "Timestamp",
+	"Category", "Status", "Reason", "Size (bytes)", "SHA-256", "Timestamp", "Source Removed",
 }
 
 // streamWriter is the subset of *excelize.StreamWriter used to append rows.
@@ -169,8 +169,15 @@ func rowValues(rec model.Record) []interface{} {
 	return []interface{}{
 		rec.SourcePath, rec.DestPath, rec.FileName, rec.DetectedType,
 		string(rec.Category), string(rec.Status), rec.Reason, rec.SizeBytes,
-		rec.SHA256, rec.Timestamp.Format("2006-01-02 15:04:05"),
+		rec.SHA256, rec.Timestamp.Format("2006-01-02 15:04:05"), yesNo(rec.SourceRemoved),
 	}
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "Yes"
+	}
+	return "No"
 }
 
 func rowFields(rec model.Record) []string {

@@ -34,6 +34,7 @@ func Run() {
 
 	dryRunCheck := widget.NewCheck("Dry run (classify only, don't copy)", nil)
 
+	moveCheck := widget.NewCheck("Move: delete each original after its copy is verified", nil)
 	syncCheck := widget.NewCheck("Flush every copy to disk (much slower on some drives)", nil)
 	verifyCheck := widget.NewCheck("Verify copies after writing (slower)", nil)
 
@@ -76,6 +77,7 @@ func Run() {
 			DryRun:            dryRunCheck.Checked,
 			Verify:            verifyCheck.Checked,
 			Sync:              syncCheck.Checked,
+			Move:              moveCheck.Checked,
 			Progress:          tracker,
 			Excludes:          coreapp.ParseExcludePatterns(excludeEntry.Text),
 			NoDefaultExcludes: !useDefaultExcludesCheck.Checked,
@@ -135,6 +137,7 @@ func Run() {
 		dryRunCheck,
 		verifyCheck,
 		syncCheck,
+		moveCheck,
 		useDefaultExcludesCheck,
 		excludeEntry,
 		runBtn,

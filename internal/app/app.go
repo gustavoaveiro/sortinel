@@ -44,6 +44,9 @@ type Config struct {
 	DryRun bool
 	// Verify re-reads every copied file and checks it against its source.
 	Verify bool
+	// Move deletes each original once its content is confirmed safe at the
+	// destination, instead of leaving a second copy behind.
+	Move bool
 	// Sync fsyncs every copy before publishing it (slow on some disks).
 	Sync bool
 	// ReportPath is where the .xlsx report is written. If empty, a
@@ -74,6 +77,23 @@ func ParseExcludePatterns(s string) []string {
 	return patterns
 }
 
+// absPath is filepath.Abs, a package variable so tests can simulate its
+// failure (it only fails when the working directory can't be determined).
+var absPath = filepath.Abs
+
+// within reports whether path is dir itself or lies inside it. If a path
+// can't be made absolute it is compared as given.
+func within(path, dir string) bool {
+	abs := func(p string) string {
+		if a, err := absPath(p); err == nil {
+			return a
+		}
+		return filepath.Clean(p)
+	}
+	rel, err := filepath.Rel(abs(dir), abs(path))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 // Summary is returned after a run completes.
 type Summary struct {
 	ReportPath string
@@ -93,6 +113,10 @@ func Run(cfg Config) (Summary, error) {
 	}
 	if !info.IsDir() {
 		return Summary{}, fmt.Errorf("input path %q is not a directory", cfg.InDir)
+	}
+
+	if within(cfg.OutDir, cfg.InDir) {
+		return Summary{}, fmt.Errorf("output directory %q must not be inside the input directory %q", cfg.OutDir, cfg.InDir)
 	}
 
 	if err := os.MkdirAll(cfg.OutDir, 0o755); err != nil {
@@ -140,6 +164,7 @@ func Run(cfg Config) (Summary, error) {
 		Workers:  workers,
 		DryRun:   cfg.DryRun,
 		Verify:   cfg.Verify,
+		Move:     cfg.Move,
 		Sync:     cfg.Sync,
 		Progress: cfg.Progress,
 	}, func(r model.Record) {
